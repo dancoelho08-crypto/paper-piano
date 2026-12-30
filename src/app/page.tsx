@@ -64,6 +64,16 @@ export default function Page() {
     sessionRef.current = null;
   }, []);
 
+  function stopListening() {
+    stop();
+    setStatus("idle");
+    setLevel(0);
+    setSettings(null);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = null;
+    setFlash(false);
+  }
+
   useEffect(() => {
     if (!isSecurePage()) setError(INSECURE_MESSAGE);
     return () => {
@@ -103,9 +113,7 @@ export default function Page() {
 
       mic.track.addEventListener("ended", () => {
         if (session.closed) return;
-        stop();
-        setStatus("idle");
-        setLevel(0);
+        stopListening();
         setError("The microphone was disconnected. Press Start to listen again.");
       });
 
@@ -223,22 +231,28 @@ export default function Page() {
         </div>
       </section>
 
-      <div className="flex gap-3">
-        <button
-          type="button"
-          onClick={start}
-          disabled={status !== "idle"}
-          className="min-h-14 flex-1 rounded-2xl bg-slate-900 px-4 text-xl font-bold text-white disabled:bg-slate-400"
-        >
-          {status === "idle" ? "Start" : status === "starting" ? "Starting…" : "Listening"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setTaps(0)}
-          className="min-h-14 flex-1 rounded-2xl border-2 border-slate-900 bg-white px-4 text-xl font-bold"
-        >
-          Reset
-        </button>
+      <div className="flex flex-col gap-2">
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={status === "idle" ? start : stopListening}
+            className={`min-h-14 flex-1 rounded-2xl px-4 text-xl font-bold text-white ${
+              status === "idle" ? "bg-slate-900" : "bg-red-600"
+            }`}
+          >
+            {status === "idle" ? "Start" : "Stop"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTaps(0)}
+            className="min-h-14 flex-1 rounded-2xl border-2 border-slate-900 bg-white px-4 text-xl font-bold"
+          >
+            Reset
+          </button>
+        </div>
+        <p role="status" data-testid="mic-status" className="text-center text-base font-semibold text-slate-600">
+          {status === "idle" ? "Microphone off" : status === "starting" ? "Starting…" : "Listening"}
+        </p>
       </div>
 
       <section aria-label="Microphone settings" className="rounded-2xl bg-white p-4 shadow-sm">
@@ -255,7 +269,9 @@ export default function Page() {
             ))}
           </dl>
         ) : (
-          <p className="text-base text-slate-500">Press Start to see them.</p>
+          <p className="text-base text-slate-500">
+            {status === "idle" ? "Microphone is off. Press Start to see them." : "Opening the microphone…"}
+          </p>
         )}
       </section>
     </main>
