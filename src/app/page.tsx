@@ -12,6 +12,7 @@ import {
   type AppliedSettings,
   type RawSetting,
 } from "@/lib/microphone";
+import { createSynth, NOTES, type NoteName, type Synth } from "@/lib/synth";
 import {
   createAudioContext,
   DEFAULT_SENSITIVITY,
@@ -58,6 +59,8 @@ export default function Page() {
   const sessionRef = useRef<Session | null>(null);
   const sensitivityRef = useRef(DEFAULT_SENSITIVITY);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const synthRef = useRef<Synth | null>(null);
+  const playedOnPress = useRef(false);
 
   const stop = useCallback(() => {
     if (sessionRef.current) closeSession(sessionRef.current);
@@ -78,6 +81,8 @@ export default function Page() {
     if (!isSecurePage()) setError(INSECURE_MESSAGE);
     return () => {
       stop();
+      synthRef.current?.close();
+      synthRef.current = null;
       if (flashTimer.current) clearTimeout(flashTimer.current);
     };
   }, [stop]);
@@ -102,6 +107,8 @@ export default function Page() {
       const context = createAudioContext();
       session.context = context;
       context.resume().catch(() => {});
+      synthRef.current ??= createSynth();
+      synthRef.current.unlock();
 
       const mic = await openMicrophone();
       if (session.closed) {
@@ -165,6 +172,16 @@ export default function Page() {
     sessionRef.current?.detector?.setSensitivity(value);
   }
 
+  function playNote(note: NoteName) {
+    try {
+      synthRef.current ??= createSynth();
+      sessionRef.current?.detector?.noteStarted();
+      synthRef.current.play(note);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Could not play the note.");
+    }
+  }
+
   const levelPercent = Math.round(level * 100);
   const sensitivityPercent = Math.round(sensitivity * 100);
 
@@ -172,7 +189,7 @@ export default function Page() {
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-4 px-4 py-5">
       <header>
         <h1 className="text-2xl font-bold">Paper Piano</h1>
-        <p className="text-base text-slate-600">Tap the desk and watch the count go up.</p>
+        <p className="text-base text-slate-600">Tap the desk and watch the count go up, or play the notes.</p>
       </header>
 
       {error && (
@@ -183,14 +200,40 @@ export default function Page() {
 
       <section
         aria-label="Tap counter"
-        className={`rounded-3xl border-4 p-5 text-center transition-colors duration-100 ${
+        className={`rounded-3xl border-4 p-3 text-center transition-colors duration-100 ${
           flash ? "border-amber-500 bg-amber-200" : "border-slate-200 bg-white"
         }`}
       >
         <p className="text-lg font-semibold text-slate-600">Taps</p>
-        <p data-testid="tap-count" aria-live="polite" className="text-8xl font-extrabold tabular-nums leading-tight">
+        <p data-testid="tap-count" aria-live="polite" className="text-7xl font-extrabold tabular-nums leading-tight">
           {taps}
         </p>
+      </section>
+
+      <section aria-label="Notes" className="grid grid-cols-5 gap-2">
+        {NOTES.map(({ name }) => (
+          <button
+            key={name}
+            type="button"
+            aria-label={`Play ${name}`}
+            data-testid={`note-${name}`}
+            onPointerDown={(event) => {
+              // Phones only unlock audio on release, so the first touch waits for the click.
+              const canPlayNow =
+                event.button === 0 && (event.pointerType === "mouse" || synthRef.current?.isReady() === true);
+              playedOnPress.current = canPlayNow;
+              if (canPlayNow) playNote(name);
+            }}
+            onClick={(event) => {
+              if (event.detail === 0 || !playedOnPress.current) playNote(name);
+              playedOnPress.current = false;
+            }}
+            onContextMenu={(event) => event.preventDefault()}
+            className="flex h-28 touch-manipulation select-none items-end justify-center rounded-b-2xl rounded-t-lg border-2 border-slate-900 bg-white pb-3 text-2xl font-bold shadow-sm active:bg-amber-200"
+          >
+            {name}
+          </button>
+        ))}
       </section>
 
       <section className="rounded-2xl bg-white p-4 shadow-sm">

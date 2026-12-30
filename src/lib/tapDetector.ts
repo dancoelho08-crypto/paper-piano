@@ -1,4 +1,4 @@
-export const DEFAULT_SENSITIVITY = 0.5;
+export const DEFAULT_SENSITIVITY = 0.75;
 
 export interface TapDetectorCallbacks {
   onTap: () => void;
@@ -7,6 +7,7 @@ export interface TapDetectorCallbacks {
 
 export interface TapDetector {
   setSensitivity: (value: number) => void;
+  noteStarted: () => void;
   stop: () => void;
 }
 
@@ -63,6 +64,9 @@ export async function startTapDetector(
   return {
     setSensitivity(value) {
       node.port.postMessage({ type: "sensitivity", value });
+    },
+    noteStarted() {
+      node.port.postMessage({ type: "note" });
     },
     stop() {
       node.port.onmessage = null;

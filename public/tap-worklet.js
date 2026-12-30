@@ -6,6 +6,10 @@ const FRAME_SECONDS = 0.002;
 const REFRACTORY_SECONDS = 0.2;
 const WARMUP_SECONDS = 0.4;
 const LEVEL_SECONDS = 0.05;
+// While a note starts, the threshold is raised, then eases back to normal.
+const NOTE_BOOST = 3;
+const NOTE_HOLD_SECONDS = 0.15;
+const NOTE_EASE_SECONDS = 0.15;
 
 function highPassCoefficients(cutoff, rate) {
   const w0 = (2 * Math.PI * cutoff) / rate;
@@ -44,6 +48,7 @@ class TapProcessor extends AudioWorkletProcessor {
     this.recent = 0;
     this.refractory = 0;
     this.armed = true;
+    this.noteAge = Infinity;
 
     this.warmupFrames = Math.round(WARMUP_SECONDS / FRAME_SECONDS);
     this.refractoryFrames = Math.round(REFRACTORY_SECONDS / FRAME_SECONDS);
@@ -58,11 +63,12 @@ class TapProcessor extends AudioWorkletProcessor {
     this.levelCount = 0;
 
     const initial = options && options.processorOptions ? options.processorOptions.sensitivity : undefined;
-    this.setSensitivity(typeof initial === "number" ? initial : 0.5);
+    this.setSensitivity(typeof initial === "number" ? initial : 0.75);
 
     this.port.onmessage = (event) => {
       const data = event.data;
       if (data && data.type === "sensitivity") this.setSensitivity(data.value);
+      if (data && data.type === "note") this.noteAge = 0;
     };
   }
 
@@ -88,8 +94,18 @@ class TapProcessor extends AudioWorkletProcessor {
     return x;
   }
 
+  noteBoost() {
+    const age = this.noteAge;
+    if (age < NOTE_HOLD_SECONDS) return NOTE_BOOST;
+    const eased = (age - NOTE_HOLD_SECONDS) / NOTE_EASE_SECONDS;
+    if (eased >= 1) return 1;
+    return NOTE_BOOST + (1 - NOTE_BOOST) * eased;
+  }
+
   analyze(energy) {
     this.frames++;
+    const boost = this.noteBoost();
+    this.noteAge += FRAME_SECONDS;
     if (energy > this.levelPeak) this.levelPeak = energy;
 
     if (this.frames <= this.warmupFrames) {
@@ -100,7 +116,7 @@ class TapProcessor extends AudioWorkletProcessor {
 
       if (this.refractory > 0) {
         this.refractory--;
-      } else if (this.armed && energy > threshold && energy > this.recent * 2) {
+      } else if (this.armed && energy > threshold * boost && energy > this.recent * 2 * boost) {
         this.refractory = this.refractoryFrames;
         this.armed = false;
         this.port.postMessage({ type: "tap" });
@@ -109,7 +125,8 @@ class TapProcessor extends AudioWorkletProcessor {
       // Wait for the sound to settle before another tap can count.
       if (!this.armed && energy < threshold * 0.7) this.armed = true;
 
-      if (this.refractory === 0) {
+      // Keep the start of a note from raising the background level.
+      if (this.refractory === 0 && (boost === 1 || energy < this.background)) {
         const rate = energy > this.background ? this.riseRate : this.fallRate;
         this.background += (energy - this.background) * rate;
       }
